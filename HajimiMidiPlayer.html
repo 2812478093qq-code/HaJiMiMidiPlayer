@@ -1,0 +1,1257 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>自定义音源 MIDI 播放器</title>
+  <style>
+    :root {
+      --bg-0: #0d0a1f;
+      --bg-1: #171133;
+      --card: rgba(255, 255, 255, 0.08);
+      --card-border: rgba(255, 255, 255, 0.15);
+      --text-main: #f5f2ff;
+      --text-sub: #d3c9ff;
+      --accent: #8f6bff;
+      --accent-2: #bb9cff;
+      --good: #3bd67f;
+      --muted: #6b6591;
+      --danger: #ff6b8a;
+      --shadow: 0 12px 36px rgba(0, 0, 0, 0.35);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: var(--text-main);
+      background:
+        radial-gradient(1200px 600px at 5% -10%, rgba(176, 117, 255, 0.25), transparent 60%),
+        radial-gradient(800px 480px at 95% 0%, rgba(128, 91, 255, 0.28), transparent 60%),
+        linear-gradient(145deg, var(--bg-0), var(--bg-1));
+      padding: 24px;
+    }
+
+    .app {
+      max-width: 1280px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 20px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 16px;
+      backdrop-filter: blur(8px);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+      animation: fadeIn 0.35s ease;
+    }
+
+    .card h2 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 600;
+      padding: 18px 18px 8px 18px;
+    }
+
+    .sub {
+      color: var(--text-sub);
+      font-size: 13px;
+      padding: 0 18px 16px 18px;
+    }
+
+    .pitch-list-wrap {
+      max-height: calc(100vh - 130px);
+      overflow: auto;
+      padding: 0 10px 14px 10px;
+    }
+
+    .pitch-row {
+      display: grid;
+      grid-template-columns: 58px 1fr auto;
+      align-items: center;
+      gap: 10px;
+      margin: 6px 8px;
+      padding: 9px 10px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      transition: transform 0.2s ease, border-color 0.2s ease;
+    }
+
+    .pitch-row:hover {
+      transform: translateY(-1px);
+      border-color: rgba(191, 163, 255, 0.45);
+    }
+
+    .note-name {
+      font-weight: 600;
+      letter-spacing: 0.3px;
+    }
+
+    .file-label {
+      white-space: normal;
+      overflow-wrap: anywhere;
+      color: var(--text-sub);
+      font-size: 12px;
+    }
+
+    .status-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--muted);
+      box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.07);
+      margin-right: 8px;
+      flex-shrink: 0;
+      transition: background 0.2s ease;
+    }
+
+    .status-dot.bound {
+      background: var(--good);
+      box-shadow: 0 0 0 3px rgba(59, 214, 127, 0.18), 0 0 12px rgba(59, 214, 127, 0.55);
+    }
+
+    .btn, .input, .select, .range {
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--text-main);
+      font: inherit;
+      outline: none;
+    }
+
+    .btn {
+      padding: 9px 12px;
+      cursor: pointer;
+      transition: 0.2s ease;
+    }
+
+    .btn:hover {
+      border-color: rgba(205, 181, 255, 0.68);
+      transform: translateY(-1px);
+    }
+
+    .btn.primary {
+      background: linear-gradient(120deg, var(--accent), var(--accent-2));
+      border: none;
+      color: #fff;
+      font-weight: 600;
+    }
+
+    .btn.danger {
+      background: rgba(255, 107, 138, 0.14);
+      border-color: rgba(255, 107, 138, 0.5);
+      color: #ffd3dc;
+    }
+
+    .btn.small {
+      padding: 7px 10px;
+      font-size: 12px;
+    }
+
+    .side {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      padding: 0;
+    }
+
+    .section {
+      padding: 0 16px 16px;
+    }
+
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 8px;
+    }
+
+    .input {
+      padding: 9px 11px;
+      flex: 1;
+      min-width: 140px;
+    }
+
+    .track-list {
+      display: grid;
+      gap: 6px;
+      max-height: 190px;
+      overflow: auto;
+      padding-right: 4px;
+      margin-top: 8px;
+    }
+
+    .track-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 8px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 13px;
+      color: var(--text-sub);
+    }
+
+    .progress-wrap {
+      margin-top: 10px;
+      display: grid;
+      gap: 5px;
+    }
+
+    .range {
+      width: 100%;
+      accent-color: #ad8fff;
+      cursor: pointer;
+    }
+
+    .time-line {
+      display: flex;
+      justify-content: space-between;
+      color: var(--text-sub);
+      font-size: 12px;
+    }
+
+    .hint {
+      font-size: 12px;
+      color: var(--text-sub);
+      margin-top: 8px;
+      line-height: 1.45;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text-sub);
+      margin-top: 8px;
+    }
+
+    @media (max-width: 980px) {
+      .app {
+        grid-template-columns: 1fr;
+      }
+      .pitch-list-wrap {
+        max-height: 50vh;
+      }
+    }
+
+    @keyframes fadeIn {
+      from {
+        opacity: 0;
+        transform: translateY(6px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <section class="card">
+      <h2>音高绑定（C3 - B6，共48个）</h2>
+      <div class="sub">为每个音高独立绑定音频；MIDI 播放时按音高一一对应，不按音轨绑定。</div>
+      <div id="pitchList" class="pitch-list-wrap"></div>
+    </section>
+
+    <div class="side">
+      <section class="card">
+        <h2>模板管理</h2>
+        <div class="section">
+          <div class="row">
+            <input id="templateName" class="input" placeholder="模板名称（如：钢琴音色）" />
+          </div>
+          <div class="row">
+            <button id="saveTemplateBtn" class="btn primary">保存模板</button>
+            <button id="loadTemplateBtn" class="btn">加载模板</button>
+            <button id="resetBtn" class="btn danger">重置绑定</button>
+            <input id="templateFileInput" type="file" accept=".json,application/json" hidden />
+          </div>
+          <div class="badge"><span id="boundCount">已绑定 0/48</span></div>
+          <div class="hint">模板会将绑定音频以 Base64 存入 JSON，便于跨设备一键恢复。</div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>MIDI 播放控制</h2>
+        <div class="section">
+          <div class="row">
+            <button id="importMidiBtn" class="btn primary">导入 MIDI 文件</button>
+            <input id="midiFileInput" type="file" accept=".mid,.midi,audio/midi,audio/x-midi" hidden />
+          </div>
+          <div id="midiInfo" class="hint">尚未导入 MIDI 文件。</div>
+
+          <div class="row">
+            <button id="selectAllTracksBtn" class="btn small">全选音轨</button>
+            <button id="clearTracksBtn" class="btn small">清空选择</button>
+          </div>
+          <div id="trackList" class="track-list"></div>
+
+          <div class="row" style="margin-top:12px;">
+            <button id="playBtn" class="btn primary">播放</button>
+            <button id="pauseBtn" class="btn">暂停</button>
+            <button id="stopBtn" class="btn danger">停止</button>
+          </div>
+
+          <div class="row" style="margin-top:10px;">
+            <button id="exportMp3Btn" class="btn">导出 MP3</button>
+          </div>
+          <div id="exportInfo" class="hint">导出会离线渲染并编码为 MP3（依赖浏览器性能）。</div>
+
+          <div class="progress-wrap">
+            <input id="progress" class="range" type="range" min="0" max="1000" value="0" />
+            <div class="time-line">
+              <span id="timeNow">00:00</span>
+              <span id="timeTotal">00:00</span>
+            </div>
+          </div>
+
+          <div class="hint">支持复音与多音轨；未绑定音高将使用正弦波合成兜底。</div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@tonejs/midi@2.0.28/build/Midi.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
+  <script>
+    (() => {
+      const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+      const START_MIDI = 48; // C3
+      const END_MIDI = 95;   // B6（较原 B5 提高一个八度）
+
+      const state = {
+        bindings: new Map(), // midi -> {name, type, dataUrl, buffer}
+        midiData: null,
+        selectedTrackIndexes: new Set(),
+        events: [],
+        totalDuration: 0,
+        isPlaying: false,
+        isPaused: false,
+        position: 0,
+        startedAt: 0,
+        scheduleTimer: null,
+        progressTimer: null,
+        trackPreviewTimers: [],
+        midiFileName: "",
+        isExporting: false,
+        exportObjectUrl: "",
+        activeVoices: new Set(),
+        decodedCache: new Map() // dataUrl -> AudioBuffer
+      };
+
+      const pitchListEl = document.getElementById("pitchList");
+      const boundCountEl = document.getElementById("boundCount");
+      const templateNameEl = document.getElementById("templateName");
+      const saveTemplateBtn = document.getElementById("saveTemplateBtn");
+      const loadTemplateBtn = document.getElementById("loadTemplateBtn");
+      const templateFileInput = document.getElementById("templateFileInput");
+      const resetBtn = document.getElementById("resetBtn");
+      const importMidiBtn = document.getElementById("importMidiBtn");
+      const midiFileInput = document.getElementById("midiFileInput");
+      const midiInfoEl = document.getElementById("midiInfo");
+      const trackListEl = document.getElementById("trackList");
+      const selectAllTracksBtn = document.getElementById("selectAllTracksBtn");
+      const clearTracksBtn = document.getElementById("clearTracksBtn");
+      const playBtn = document.getElementById("playBtn");
+      const pauseBtn = document.getElementById("pauseBtn");
+      const stopBtn = document.getElementById("stopBtn");
+      const exportMp3Btn = document.getElementById("exportMp3Btn");
+      const exportInfoEl = document.getElementById("exportInfo");
+      const progressEl = document.getElementById("progress");
+      const timeNowEl = document.getElementById("timeNow");
+      const timeTotalEl = document.getElementById("timeTotal");
+
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      const audioCtx = new AudioContextClass();
+      const masterGain = audioCtx.createGain();
+      masterGain.gain.value = 0.95;
+      masterGain.connect(audioCtx.destination);
+
+      function midiToName(midi) {
+        const n = midi % 12;
+        const octave = Math.floor(midi / 12) - 1;
+        return NOTE_NAMES[n] + octave;
+      }
+
+      function midiToFrequency(midi) {
+        return 440 * Math.pow(2, (midi - 69) / 12);
+      }
+
+      function freqToMidi(freq) {
+        if (!freq || freq <= 0) return null;
+        return 69 + 12 * (Math.log(freq / 440) / Math.LN2);
+      }
+
+      // Very lightweight monophonic-ish fundamental estimator.
+      // Used to approximate the sample's "root pitch" so we can transpose playback
+      // to the target MIDI note the user is binding to.
+      function estimateRootMidiFromBuffer(buffer) {
+        try {
+          if (!buffer || !buffer.length) return null;
+          const sampleRate = buffer.sampleRate || 44100;
+          const channelData = buffer.getChannelData(0);
+
+          // Use an energy-based window in the first part to avoid trailing reverb.
+          const maxScanSec = Math.min(1.5, buffer.duration || (buffer.length / sampleRate));
+          const scanSamples = Math.max(1, Math.floor(maxScanSec * sampleRate));
+
+          const frameSize = Math.floor(sampleRate / 200); // ~5ms
+          let start = 0;
+          let found = false;
+          for (let s = 0; s + frameSize < scanSamples; s += frameSize) {
+            let sumSq = 0;
+            for (let i = 0; i < frameSize; i++) {
+              const v = channelData[s + i];
+              sumSq += v * v;
+            }
+            const rms = Math.sqrt(sumSq / frameSize);
+            if (rms > 0.015) {
+              start = s;
+              found = true;
+              break;
+            }
+          }
+          if (!found) return null;
+
+          const windowSize = Math.min(16384, buffer.length - start);
+          if (windowSize < 1024) return null;
+
+          // Copy + de-mean.
+          const window = new Float32Array(windowSize);
+          let mean = 0;
+          for (let i = 0; i < windowSize; i++) {
+            const v = channelData[start + i];
+            window[i] = v;
+            mean += v;
+          }
+          mean /= windowSize;
+          for (let i = 0; i < windowSize; i++) window[i] -= mean;
+
+          // RMS gate.
+          let sumSq = 0;
+          for (let i = 0; i < windowSize; i++) sumSq += window[i] * window[i];
+          const rms = Math.sqrt(sumSq / windowSize);
+          if (rms < 0.01) return null;
+
+          // MIDI range C3..B6 roughly maps to 130..1047Hz.
+          // Constrain autocorrelation search to reasonable lags.
+          const minFreq = 120;
+          const maxFreq = 1100;
+          const minLag = Math.floor(sampleRate / maxFreq);
+          const maxLag = Math.floor(sampleRate / minFreq);
+          if (maxLag - minLag < 10) return null;
+
+          let bestLag = -1;
+          let bestCorr = -Infinity;
+
+          for (let lag = minLag; lag <= maxLag; lag++) {
+            let corr = 0;
+            // Only compute up to windowSize - lag (autocorrelation).
+            const limit = windowSize - lag;
+            for (let i = 0; i < limit; i++) {
+              corr += window[i] * window[i + lag];
+            }
+            if (corr > bestCorr) {
+              bestCorr = corr;
+              bestLag = lag;
+            }
+          }
+
+          if (bestLag <= 0) return null;
+          const freq = sampleRate / bestLag;
+          const midiFloat = freqToMidi(freq);
+          if (midiFloat == null) return null;
+          return Math.round(midiFloat);
+        } catch (_) {
+          return null;
+        }
+      }
+
+      function formatTime(sec) {
+        const s = Math.max(0, Math.floor(sec || 0));
+        const m = Math.floor(s / 60).toString().padStart(2, "0");
+        const rs = (s % 60).toString().padStart(2, "0");
+        return m + ":" + rs;
+      }
+
+      function renderPitchList() {
+        pitchListEl.innerHTML = "";
+        for (let midi = START_MIDI; midi <= END_MIDI; midi++) {
+          const row = document.createElement("div");
+          row.className = "pitch-row";
+
+          const nameEl = document.createElement("div");
+          nameEl.className = "note-name";
+          nameEl.textContent = midiToName(midi);
+
+          const fileText = document.createElement("div");
+          fileText.className = "file-label";
+          fileText.textContent = "未绑定";
+
+          const controls = document.createElement("div");
+          controls.className = "row";
+
+          const dot = document.createElement("div");
+          dot.className = "status-dot";
+
+          const uploadBtn = document.createElement("button");
+          uploadBtn.className = "btn small";
+          uploadBtn.textContent = "选择";
+          uploadBtn.type = "button";
+
+          const previewBtn = document.createElement("button");
+          previewBtn.className = "btn small";
+          previewBtn.textContent = "试听";
+          previewBtn.type = "button";
+          previewBtn.addEventListener("click", () => {
+            previewMidi(midi);
+          });
+
+          const fileInput = document.createElement("input");
+          fileInput.type = "file";
+          fileInput.accept = ".mp3,.wav,audio/mpeg,audio/wav,audio/x-wav";
+          fileInput.hidden = true;
+
+          uploadBtn.addEventListener("click", () => fileInput.click());
+          fileInput.addEventListener("change", async (e) => {
+            const file = e.target.files && e.target.files[0];
+            if (!file) return;
+            try {
+              const dataUrl = await fileToDataUrl(file);
+              const buffer = await decodeDataUrl(dataUrl);
+              const detectedRootMidi = estimateRootMidiFromBuffer(buffer);
+              const rootMidi = Number.isInteger(detectedRootMidi) ? detectedRootMidi : midi;
+              state.bindings.set(midi, {
+                name: file.name,
+                type: file.type || "audio/wav",
+                dataUrl,
+                buffer,
+                rootMidi
+              });
+              updateBindingRow(midi);
+            } catch (err) {
+              alert("音频解析失败，请尝试 MP3/WAV 文件。\n" + (err && err.message ? err.message : ""));
+            } finally {
+              fileInput.value = "";
+            }
+          });
+
+          controls.append(dot, uploadBtn, previewBtn, fileInput);
+          row.append(nameEl, fileText, controls);
+          row.dataset.midi = String(midi);
+          row.dataset.file = "";
+          pitchListEl.appendChild(row);
+        }
+        refreshAllRows();
+      }
+
+      function refreshAllRows() {
+        for (let midi = START_MIDI; midi <= END_MIDI; midi++) {
+          updateBindingRow(midi);
+        }
+      }
+
+      function updateBindingRow(midi) {
+        const row = pitchListEl.querySelector('.pitch-row[data-midi="' + midi + '"]');
+        if (!row) return;
+        const dot = row.querySelector(".status-dot");
+        const fileText = row.querySelector(".file-label");
+        const bound = state.bindings.get(midi);
+        if (bound) {
+          dot.classList.add("bound");
+          fileText.textContent = "已绑定: " + bound.name;
+          fileText.title = bound.name;
+        } else {
+          dot.classList.remove("bound");
+          fileText.textContent = "未绑定";
+          fileText.title = "";
+        }
+        boundCountEl.textContent = "已绑定 " + state.bindings.size + "/48";
+      }
+
+      function fileToDataUrl(file) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+      }
+
+      function dataUrlToArrayBuffer(dataUrl) {
+        const base64 = dataUrl.split(",")[1] || "";
+        const binary = atob(base64);
+        const len = binary.length;
+        const bytes = new Uint8Array(len);
+        for (let i = 0; i < len; i++) bytes[i] = binary.charCodeAt(i);
+        return bytes.buffer;
+      }
+
+      async function decodeDataUrl(dataUrl) {
+        if (state.decodedCache.has(dataUrl)) {
+          return state.decodedCache.get(dataUrl);
+        }
+        const arr = dataUrlToArrayBuffer(dataUrl);
+        const buffer = await audioCtx.decodeAudioData(arr.slice(0));
+        state.decodedCache.set(dataUrl, buffer);
+        return buffer;
+      }
+
+      function getExactBinding(targetMidi) {
+        return state.bindings.get(targetMidi) || null;
+      }
+
+      function renderTrackList() {
+        trackListEl.innerHTML = "";
+        if (!state.midiData || !state.midiData.tracks.length) {
+          return;
+        }
+        state.midiData.tracks.forEach((track, idx) => {
+          const item = document.createElement("div");
+          item.className = "track-item";
+
+          const left = document.createElement("label");
+          left.style.display = "flex";
+          left.style.alignItems = "center";
+          left.style.gap = "8px";
+          left.style.flex = "1";
+
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.checked = state.selectedTrackIndexes.has(idx);
+          cb.addEventListener("change", () => {
+            if (cb.checked) state.selectedTrackIndexes.add(idx);
+            else state.selectedTrackIndexes.delete(idx);
+            rebuildEvents();
+          });
+
+          const noteCount = track.notes ? track.notes.length : 0;
+          const name = (track.name || "").trim();
+          const text = document.createElement("span");
+          text.textContent = "Track " + (idx + 1) + (name ? " - " + name : "") + "（" + noteCount + " notes）";
+
+          const previewTrackBtn = document.createElement("button");
+          previewTrackBtn.className = "btn small";
+          previewTrackBtn.type = "button";
+          previewTrackBtn.textContent = "试听音轨";
+          previewTrackBtn.addEventListener("click", async (e) => {
+            e.stopPropagation();
+            await previewTrack(idx);
+          });
+
+          left.append(cb, text);
+          item.append(left, previewTrackBtn);
+          trackListEl.appendChild(item);
+        });
+      }
+
+      function clearTrackPreviewTimers() {
+        for (const tid of state.trackPreviewTimers) {
+          clearTimeout(tid);
+        }
+        state.trackPreviewTimers = [];
+      }
+
+      function rebuildEvents() {
+        if (!state.midiData) {
+          state.events = [];
+          state.totalDuration = 0;
+          updateProgress(0);
+          return;
+        }
+        const events = [];
+        state.midiData.tracks.forEach((track, idx) => {
+          if (!state.selectedTrackIndexes.has(idx)) return;
+          for (const n of track.notes) {
+            events.push({
+              time: n.time,
+              duration: n.duration || 0.1,
+              midi: n.midi,
+              velocity: n.velocity == null ? 0.9 : n.velocity
+            });
+          }
+        });
+        events.sort((a, b) => a.time - b.time);
+        state.events = events;
+        state.totalDuration = events.length ? Math.max(...events.map((e) => e.time + e.duration)) : (state.midiData.duration || 0);
+        timeTotalEl.textContent = formatTime(state.totalDuration);
+        if (state.position > state.totalDuration) state.position = 0;
+        updateProgress(state.position);
+      }
+
+      function stopAllVoices() {
+        for (const v of state.activeVoices) {
+          try {
+            v.stop();
+          } catch (_) {}
+        }
+        state.activeVoices.clear();
+      }
+
+      async function previewMidi(midi) {
+        if (audioCtx.state === "suspended") await audioCtx.resume();
+        const event = {
+          midi,
+          duration: 0.75,
+          velocity: 0.9
+        };
+        const when = audioCtx.currentTime + 0.01;
+        const ok = playSampleNote(event, when);
+        if (!ok) playSineFallback(event, when);
+      }
+
+      async function previewTrack(trackIndex) {
+        if (!state.midiData || !state.midiData.tracks[trackIndex]) return;
+        if (audioCtx.state === "suspended") await audioCtx.resume();
+
+        // Keep solo preview clean: stop timeline playback before auditioning one track.
+        if (state.isPlaying || state.isPaused) stopPlayback();
+        clearTrackPreviewTimers();
+        stopAllVoices();
+
+        const track = state.midiData.tracks[trackIndex];
+        if (!track.notes || !track.notes.length) return;
+
+        const now = audioCtx.currentTime;
+        for (const n of track.notes) {
+          const tid = setTimeout(() => {
+            const ev = {
+              midi: n.midi,
+              duration: n.duration || 0.1,
+              velocity: n.velocity == null ? 0.9 : n.velocity
+            };
+            const when = audioCtx.currentTime + 0.005;
+            const ok = playSampleNote(ev, when);
+            if (!ok) playSineFallback(ev, when);
+          }, Math.max(0, n.time) * 1000);
+          state.trackPreviewTimers.push(tid);
+        }
+
+        const endSec = track.notes.reduce((max, n) => Math.max(max, n.time + (n.duration || 0)), 0);
+        const endTid = setTimeout(() => {
+          clearTrackPreviewTimers();
+        }, Math.max(0, endSec + 0.15) * 1000);
+        state.trackPreviewTimers.push(endTid);
+      }
+
+      function playSampleNote(event, when) {
+        const binding = getExactBinding(event.midi);
+        if (!binding || !binding.buffer) return false;
+
+        const source = audioCtx.createBufferSource();
+        source.buffer = binding.buffer;
+        const rootMidi = Number.isInteger(binding.rootMidi) ? binding.rootMidi : event.midi;
+        source.playbackRate.value = Math.pow(2, (event.midi - rootMidi) / 12);
+
+        const gain = audioCtx.createGain();
+        const amp = Math.max(0.03, Math.min(1, event.velocity || 0.8));
+        const attack = 0.008;
+        const release = 0.04;
+        const endAt = when + Math.max(0.03, event.duration);
+        gain.gain.setValueAtTime(0, when);
+        gain.gain.linearRampToValueAtTime(amp, when + attack);
+        gain.gain.setValueAtTime(amp, Math.max(when + attack, endAt - release));
+        gain.gain.linearRampToValueAtTime(0, endAt);
+
+        source.connect(gain);
+        gain.connect(masterGain);
+        source.start(when);
+        source.stop(endAt + 0.02);
+        state.activeVoices.add(source);
+        source.onended = () => state.activeVoices.delete(source);
+        return true;
+      }
+
+      function playSineFallback(event, when) {
+        const osc = audioCtx.createOscillator();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(midiToFrequency(event.midi), when);
+
+        const gain = audioCtx.createGain();
+        const amp = Math.max(0.02, Math.min(0.26, (event.velocity || 0.7) * 0.26));
+        const attack = 0.008;
+        const release = 0.05;
+        const endAt = when + Math.max(0.03, event.duration);
+        gain.gain.setValueAtTime(0, when);
+        gain.gain.linearRampToValueAtTime(amp, when + attack);
+        gain.gain.setValueAtTime(amp, Math.max(when + attack, endAt - release));
+        gain.gain.linearRampToValueAtTime(0, endAt);
+
+        osc.connect(gain);
+        gain.connect(masterGain);
+        osc.start(when);
+        osc.stop(endAt + 0.02);
+        state.activeVoices.add(osc);
+        osc.onended = () => state.activeVoices.delete(osc);
+      }
+
+      function scheduleFromPosition() {
+        clearInterval(state.scheduleTimer);
+        const lookAhead = 0.25;
+        const tick = 0.05;
+
+        state.scheduleTimer = setInterval(() => {
+          if (!state.isPlaying) return;
+          const elapsed = audioCtx.currentTime - state.startedAt;
+          const pos = state.position + elapsed;
+          const horizon = pos + lookAhead;
+          for (const ev of state.events) {
+            if (ev._scheduled) continue;
+            if (ev.time < pos - 0.01) {
+              ev._scheduled = true;
+              continue;
+            }
+            if (ev.time <= horizon) {
+              const when = audioCtx.currentTime + (ev.time - pos);
+              const ok = playSampleNote(ev, when);
+              if (!ok) playSineFallback(ev, when);
+              ev._scheduled = true;
+            } else {
+              break;
+            }
+          }
+
+          if (pos >= state.totalDuration) {
+            stopPlayback();
+          }
+        }, tick * 1000);
+      }
+
+      function clearScheduledFlags() {
+        for (const ev of state.events) ev._scheduled = false;
+      }
+
+      function startPlayback() {
+        if (!state.events.length) {
+          alert("没有可播放的音符事件，请先导入 MIDI 并选择音轨。");
+          return;
+        }
+        state.isPlaying = true;
+        state.isPaused = false;
+        state.startedAt = audioCtx.currentTime;
+        scheduleFromPosition();
+        clearInterval(state.progressTimer);
+        state.progressTimer = setInterval(() => {
+          const now = state.position + (audioCtx.currentTime - state.startedAt);
+          updateProgress(now);
+        }, 40);
+      }
+
+      function pausePlayback() {
+        if (!state.isPlaying) return;
+        const nowPos = state.position + (audioCtx.currentTime - state.startedAt);
+        state.position = Math.min(nowPos, state.totalDuration);
+        state.isPlaying = false;
+        state.isPaused = true;
+        clearInterval(state.scheduleTimer);
+        clearInterval(state.progressTimer);
+        stopAllVoices();
+        updateProgress(state.position);
+      }
+
+      function stopPlayback() {
+        state.isPlaying = false;
+        state.isPaused = false;
+        state.position = 0;
+        clearInterval(state.scheduleTimer);
+        clearInterval(state.progressTimer);
+        clearTrackPreviewTimers();
+        stopAllVoices();
+        clearScheduledFlags();
+        updateProgress(0);
+      }
+
+      function seekPlayback(sec) {
+        const target = Math.max(0, Math.min(state.totalDuration || 0, sec));
+        state.position = target;
+        clearScheduledFlags();
+        updateProgress(target);
+        if (state.isPlaying) {
+          stopAllVoices();
+          state.startedAt = audioCtx.currentTime;
+        }
+      }
+
+      function updateProgress(sec) {
+        const total = state.totalDuration || 0;
+        const clamped = Math.max(0, Math.min(total, sec || 0));
+        const ratio = total > 0 ? clamped / total : 0;
+        progressEl.value = String(Math.floor(ratio * 1000));
+        timeNowEl.textContent = formatTime(clamped);
+      }
+
+      function scheduleSampleNoteInContext(ctx, master, event, when, sampleBuffer, rootMidi) {
+        if (!sampleBuffer) return false;
+        const source = ctx.createBufferSource();
+        source.buffer = sampleBuffer;
+        const playbackRate = Math.pow(2, (event.midi - rootMidi) / 12);
+        source.playbackRate.value = playbackRate;
+
+        const gain = ctx.createGain();
+        const amp = Math.max(0.03, Math.min(1, event.velocity || 0.8));
+        const attack = 0.008;
+        const release = 0.04;
+        const endAt = when + Math.max(0.03, event.duration || 0.1);
+
+        gain.gain.setValueAtTime(0, when);
+        gain.gain.linearRampToValueAtTime(amp, when + attack);
+        gain.gain.setValueAtTime(amp, Math.max(when + attack, endAt - release));
+        gain.gain.linearRampToValueAtTime(0, endAt);
+
+        source.connect(gain);
+        gain.connect(master);
+        source.start(when);
+        source.stop(endAt + 0.02);
+        return true;
+      }
+
+      function scheduleSineFallbackInContext(ctx, master, event, when) {
+        const osc = ctx.createOscillator();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(midiToFrequency(event.midi), when);
+
+        const gain = ctx.createGain();
+        const amp = Math.max(0.02, Math.min(0.26, (event.velocity || 0.7) * 0.26));
+        const attack = 0.008;
+        const release = 0.05;
+        const endAt = when + Math.max(0.03, event.duration || 0.1);
+
+        gain.gain.setValueAtTime(0, when);
+        gain.gain.linearRampToValueAtTime(amp, when + attack);
+        gain.gain.setValueAtTime(amp, Math.max(when + attack, endAt - release));
+        gain.gain.linearRampToValueAtTime(0, endAt);
+
+        osc.connect(gain);
+        gain.connect(master);
+        osc.start(when);
+        osc.stop(endAt + 0.02);
+        return true;
+      }
+
+      function encodeMp3FromAudioBuffer(audioBuffer, sampleRate) {
+        if (!window.lamejs) throw new Error("lamejs 未加载，无法导出 MP3。");
+
+        const numChannels = audioBuffer.numberOfChannels || 1;
+        // 这里只编码单声道，和 UI 一致（同时也更省内存/更快）。
+        const channel = audioBuffer.getChannelData(0);
+        const pcm = new Int16Array(channel.length);
+        for (let i = 0; i < channel.length; i++) {
+          const s = Math.max(-1, Math.min(1, channel[i]));
+          pcm[i] = s < 0 ? (s * 32768) : (s * 32767);
+        }
+
+        // Use lower bitrate for faster encoding and better chance to finish.
+        const encoder = new lamejs.Mp3Encoder(1, sampleRate, 96);
+        const mp3Chunks = [];
+        const samplesPerFrame = 1152;
+
+        for (let i = 0; i < pcm.length; i += samplesPerFrame) {
+          const chunk = pcm.subarray(i, i + samplesPerFrame);
+          const mp3buf = encoder.encodeBuffer(chunk);
+          if (mp3buf && mp3buf.length) {
+            mp3Chunks.push(new Uint8Array(mp3buf));
+          }
+        }
+
+        const endBuf = encoder.flush();
+        if (endBuf && endBuf.length) {
+          mp3Chunks.push(new Uint8Array(endBuf));
+        }
+
+        let totalLen = 0;
+        for (const a of mp3Chunks) totalLen += a.length;
+        const bytes = new Uint8Array(totalLen);
+        let offset = 0;
+        for (const a of mp3Chunks) {
+          bytes.set(a, offset);
+          offset += a.length;
+        }
+
+        return new Blob([bytes], { type: "audio/mpeg" });
+      }
+
+      async function exportMidiToMp3() {
+        if (!state.midiData || !state.events.length) {
+          throw new Error("请先导入 MIDI 并选择音轨。");
+        }
+        if (!state.totalDuration || state.totalDuration <= 0) {
+          throw new Error("MIDI 总时长异常，无法导出。");
+        }
+        if (!window.lamejs) {
+          throw new Error("lamejs 未加载，无法导出 MP3。");
+        }
+
+        // Lower sample rate to reduce offline rendering workload.
+        const sampleRate = 22050;
+        const length = Math.ceil((state.totalDuration + 0.12) * sampleRate);
+        const offline = new OfflineAudioContext(1, length, sampleRate);
+        const master = offline.createGain();
+        master.gain.value = 0.95;
+        master.connect(offline.destination);
+
+        for (const ev of state.events) {
+          const when = ev.time || 0;
+          const binding = state.bindings.get(ev.midi);
+          if (binding && binding.buffer) {
+            const rootMidi = Number.isInteger(binding.rootMidi) ? binding.rootMidi : ev.midi;
+            scheduleSampleNoteInContext(offline, master, ev, when, binding.buffer, rootMidi);
+          } else {
+            scheduleSineFallbackInContext(offline, master, ev, when);
+          }
+        }
+
+        const renderedBuffer = await offline.startRendering();
+        return encodeMp3FromAudioBuffer(renderedBuffer, sampleRate);
+      }
+
+      async function saveTemplate() {
+        const name = (templateNameEl.value || "").trim() || "我的音色模板";
+        if (!state.bindings.size) {
+          alert("当前没有任何绑定可保存。");
+          return;
+        }
+        const payload = {
+          version: 1,
+          name,
+          createdAt: new Date().toISOString(),
+          range: { from: "C3", to: "B6" },
+          bindings: {}
+        };
+        for (const [midi, b] of state.bindings.entries()) {
+          payload.bindings[String(midi)] = {
+            note: midiToName(midi),
+            name: b.name,
+            type: b.type,
+            dataUrl: b.dataUrl
+          };
+        }
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = name.replace(/[\\/:*?"<>|]/g, "_") + ".json";
+        a.click();
+        URL.revokeObjectURL(a.href);
+      }
+
+      async function loadTemplate(file) {
+        const text = await file.text();
+        let parsed;
+        try {
+          parsed = JSON.parse(text);
+        } catch (_) {
+          alert("模板 JSON 格式无效。");
+          return;
+        }
+        const data = parsed && parsed.bindings ? parsed.bindings : null;
+        if (!data || typeof data !== "object") {
+          alert("模板中未找到 bindings。");
+          return;
+        }
+
+        stopPlayback();
+        state.bindings.clear();
+
+        const entries = Object.entries(data);
+        for (const [midiStr, value] of entries) {
+          const midi = Number(midiStr);
+          if (!Number.isInteger(midi) || midi < START_MIDI || midi > END_MIDI) continue;
+          if (!value || typeof value !== "object" || !value.dataUrl) continue;
+          try {
+            const buffer = await decodeDataUrl(value.dataUrl);
+            const detectedRootMidi = estimateRootMidiFromBuffer(buffer);
+            const rootMidi = Number.isInteger(detectedRootMidi) ? detectedRootMidi : midi;
+            state.bindings.set(midi, {
+              name: value.name || (midiToName(midi) + ".wav"),
+              type: value.type || "audio/wav",
+              dataUrl: value.dataUrl,
+              buffer,
+              rootMidi
+            });
+          } catch (_) {
+            // Skip broken sample data.
+          }
+        }
+
+        if (parsed.name) templateNameEl.value = parsed.name;
+        refreshAllRows();
+      }
+
+      async function loadMidi(file) {
+        const arr = await file.arrayBuffer();
+        let midi;
+        try {
+          midi = new Midi(arr);
+        } catch (err) {
+          alert("MIDI 解析失败，请检查文件是否有效。\n" + (err && err.message ? err.message : ""));
+          return;
+        }
+        stopPlayback();
+        state.midiData = midi;
+        state.midiFileName = file && file.name ? file.name : "output.mid";
+        state.selectedTrackIndexes = new Set(midi.tracks.map((_, i) => i));
+        renderTrackList();
+        rebuildEvents();
+        midiInfoEl.textContent = "已导入：" + file.name + " ｜ 音轨 " + midi.tracks.length + " ｜ 时长 " + formatTime(midi.duration || 0);
+      }
+
+      saveTemplateBtn.addEventListener("click", saveTemplate);
+      loadTemplateBtn.addEventListener("click", () => templateFileInput.click());
+      templateFileInput.addEventListener("change", async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        await loadTemplate(file);
+        templateFileInput.value = "";
+      });
+
+      resetBtn.addEventListener("click", () => {
+        if (!confirm("确定清空全部 48 个音高绑定吗？")) return;
+        stopPlayback();
+        state.bindings.clear();
+        refreshAllRows();
+      });
+
+      importMidiBtn.addEventListener("click", () => midiFileInput.click());
+      midiFileInput.addEventListener("change", async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        await loadMidi(file);
+        midiFileInput.value = "";
+      });
+
+      selectAllTracksBtn.addEventListener("click", () => {
+        if (!state.midiData) return;
+        state.selectedTrackIndexes = new Set(state.midiData.tracks.map((_, i) => i));
+        renderTrackList();
+        rebuildEvents();
+      });
+
+      clearTracksBtn.addEventListener("click", () => {
+        state.selectedTrackIndexes.clear();
+        renderTrackList();
+        rebuildEvents();
+      });
+
+      playBtn.addEventListener("click", async () => {
+        if (audioCtx.state === "suspended") await audioCtx.resume();
+        if (!state.midiData) {
+          alert("请先导入 MIDI 文件。");
+          return;
+        }
+        if (!state.isPlaying) {
+          clearScheduledFlags();
+          startPlayback();
+        }
+      });
+
+      pauseBtn.addEventListener("click", pausePlayback);
+      stopBtn.addEventListener("click", stopPlayback);
+
+      progressEl.addEventListener("input", () => {
+        if (!state.totalDuration) return;
+        const ratio = Number(progressEl.value) / 1000;
+        const target = ratio * state.totalDuration;
+        seekPlayback(target);
+      });
+
+      exportMp3Btn.addEventListener("click", async () => {
+        if (state.isExporting) return;
+        if (!state.midiData || !state.events.length) {
+          alert("请先导入 MIDI 文件并选择音轨。");
+          return;
+        }
+
+        const eventsCount = state.events.length;
+        const totalSec = state.totalDuration || 0;
+        if (totalSec > 60 || eventsCount > 12000) {
+          if (
+            !confirm(
+              "该 MIDI 可能比较大，导出可能会很慢（时长 " +
+                totalSec.toFixed(1) +
+                "s，音符 " +
+                eventsCount +
+                "）。是否继续？"
+            )
+          ) {
+            return;
+          }
+        }
+
+        try {
+          state.isExporting = true;
+          exportMp3Btn.disabled = true;
+          exportInfoEl.textContent = "正在导出 MP3：离线渲染中...（时长 " + totalSec.toFixed(1) + "s，音符 " + eventsCount + "）";
+
+          const longTimer = setTimeout(() => {
+            if (!state.isExporting) return;
+            exportInfoEl.textContent = "仍在导出 MP3（离线渲染可能需要较久）。";
+          }, 15000);
+
+          const blob = await exportMidiToMp3();
+          const baseName = (state.midiFileName || "output.mid").replace(/\.(mid|midi)$/i, "");
+          const filename = baseName + ".mp3";
+
+          if (state.exportObjectUrl) {
+            try { URL.revokeObjectURL(state.exportObjectUrl); } catch (_) {}
+          }
+
+          const url = URL.createObjectURL(blob);
+          state.exportObjectUrl = url;
+
+          // Auto-download (best effort)
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = filename;
+          a.rel = "noopener";
+          a.click();
+
+          // Also show a manual download link (more reliable)
+          exportInfoEl.textContent = "导出完成：";
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = filename;
+          link.textContent = "点击下载 MP3";
+          link.style.color = "#ad8fff";
+          link.style.textDecoration = "underline";
+          link.style.marginLeft = "8px";
+          exportInfoEl.appendChild(link);
+
+          // Revoke later so the user can still click the link.
+          setTimeout(() => {
+            if (state.exportObjectUrl === url) {
+              try { URL.revokeObjectURL(url); } catch (_) {}
+              state.exportObjectUrl = "";
+            }
+          }, 60000);
+        } catch (err) {
+          exportInfoEl.textContent = "";
+          alert("导出 MP3 失败。\n" + (err && err.message ? err.message : String(err)));
+        } finally {
+          state.isExporting = false;
+          exportMp3Btn.disabled = false;
+        }
+      });
+
+      renderPitchList();
+      timeNowEl.textContent = "00:00";
+      timeTotalEl.textContent = "00:00";
+    })();
+  </script>
+</body>
+</html>
